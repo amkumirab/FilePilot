@@ -1,6 +1,10 @@
 FilePilot @VERSION@ | Windows x64
 
-Extract the ZIP, open PowerShell in this folder, and run:
+Extract the ZIP and double-click FilePilot.exe to review duplicate files.
+Choose a folder, select a keeper, and review the copies you want to move.
+Use Review last restore to recover files from the latest quarantine run.
+
+For command-line use, open PowerShell in this folder and run:
 
     .\FilePilot.exe --help
     .\FilePilot.exe scan "$env:USERPROFILE\Downloads"

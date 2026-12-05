@@ -81,6 +81,7 @@ def _parser() -> argparse.ArgumentParser:
         "--apply", action="store_true", help="Actually move the selected copies."
     )
     quarantine.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
+    commands.add_parser("gui", help="Open the desktop duplicate review.")
     apply_saved = commands.add_parser(
         "apply", help="Validate a saved plan; move only with --apply."
     )
@@ -273,6 +274,17 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="backslashreplace")
     args = _parser().parse_args(argv)
     try:
+        if args.command == "gui":
+            try:
+                from tkinter import TclError
+
+                from .desktop import main as launch_desktop
+            except ImportError as exc:
+                raise FilePilotError("Desktop review requires Python with Tcl/Tk.") from exc
+            try:
+                return launch_desktop()
+            except TclError as exc:
+                raise FilePilotError(f"Could not open the desktop window: {exc}") from exc
         return _dispatch(args)
     except (FilePilotError, OSError, UnicodeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)

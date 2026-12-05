@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 - 2026-12-05
+
+### Added
+
+- Desktop duplicate review with folder selection, recursive scans, and file groups.
+- Preview selected quarantine moves and restore the latest quarantine run from the window.
+- Open the Windows desktop review by double-clicking FilePilot.exe or running `filepilot gui`.
+
 ## 0.5.0 - 2026-11-26
 
 ### Added

@@ -57,6 +57,22 @@ The ZIP includes sample rules, an offline guide, licenses, and build information
 Use the release's `SHA256SUMS.txt` to verify the downloaded ZIP. The executable
 is unsigned. See [Windows builds and releases](docs/windows-release.md).
 
+## Desktop duplicate review
+
+On Windows, double-click `FilePilot.exe` after extracting the ZIP.
+From PowerShell, open the same window with `.\FilePilot.exe gui`.
+From a source installation with Tcl/Tk, run `filepilot gui`.
+
+1. Choose a folder. The review scans subfolders and groups identical files.
+2. Select a group, select a file and click **Keep selected file**.
+3. Select the copies to move. Hold Ctrl to select more than one. Click
+   **Review selected copies** and confirm the paths before moving them.
+4. To recover files, click **Review last restore** and confirm the latest
+   quarantine run in this folder.
+
+The Windows build uses the same executable for the desktop and command line,
+so a console window may remain open alongside the review window.
+
 ## Install from source
 
 Windows PowerShell:

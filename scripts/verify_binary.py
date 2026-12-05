@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -15,6 +16,63 @@ from release_bundle import ROOT, project_version, verify_bundle
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise RuntimeError(message)
+
+
+def exercise_desktop(executable: Path, work: Path, environment: dict[str, str]) -> None:
+    import ctypes
+    from ctypes import wintypes
+
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    user.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+    user.FindWindowW.restype = wintypes.HWND
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    def belongs_to_test(window):
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        handle = kernel.OpenProcess(0x1000, False, pid.value)
+        if not handle:
+            return False
+        try:
+            path = ctypes.create_unicode_buffer(32768)
+            length = wintypes.DWORD(len(path))
+            return (
+                kernel.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(length))
+                and Path(path.value) == executable
+            )
+        finally:
+            kernel.CloseHandle(handle)
+
+    with subprocess.Popen(
+        [str(executable)],
+        cwd=work,
+        env=environment,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    ) as process:
+        try:
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline and process.poll() is None:
+                window = user.FindWindowW(None, "FilePilot — Duplicate Review")
+                if window and belongs_to_test(window):
+                    require(user.PostMessageW(window, 0x0010, 0, 0), "Could not close the desktop")
+                    require(process.wait(timeout=10) == 0, "Desktop exited with an error")
+                    return
+                time.sleep(0.1)
+            raise RuntimeError("The bundled executable did not open its desktop window.")
+        finally:
+            if process.poll() is None:
+                process.terminate()
 
 
 def exercise(executable: Path, work: Path, environment: dict[str, str], version: str) -> None:
@@ -143,6 +201,8 @@ def exercise(executable: Path, work: Path, environment: dict[str, str], version:
         )
         require(result.returncode == 0, f"{script}: {result.stdout}\n{result.stderr}")
         print(result.stdout.strip())
+    exercise_desktop(executable, work, environment)
+    print("Bundled desktop window opened and closed normally.")
     print(
         f"Standalone FilePilot {version}: Unicode paths, custom rules, history, undo, "
         "collisions, previews, saved plans, duplicates, stale-batch refusal, "
