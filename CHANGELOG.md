@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Desktop quarantine history lists runs by time, file count, and status.
+- Select a run to preview its restore paths and blocked files before restoring.
+
 ## 0.6.0 - 2026-12-05
 
 ### Added

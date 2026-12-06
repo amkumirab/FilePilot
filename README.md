@@ -67,8 +67,8 @@ From a source installation with Tcl/Tk, run `filepilot gui`.
 2. Select a group, select a file and click **Keep selected file**.
 3. Select the copies to move. Hold Ctrl to select more than one. Click
    **Review selected copies** and confirm the paths before moving them.
-4. To recover files, click **Review last restore** and confirm the latest
-   quarantine run in this folder.
+4. To recover files, open **Quarantine history** and choose a run. Review the
+   paths and any blocked files, then confirm the restore.
 
 The Windows build uses the same executable for the desktop and command line,
 so a console window may remain open alongside the review window.

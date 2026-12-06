@@ -2,7 +2,7 @@ FilePilot @VERSION@ | Windows x64
 
 Extract the ZIP and double-click FilePilot.exe to review duplicate files.
 Choose a folder, select a keeper, and review the copies you want to move.
-Use Review last restore to recover files from the latest quarantine run.
+Open Quarantine history, choose a run and review the paths before restoring.
 
 For command-line use, open PowerShell in this folder and run:
 

@@ -2,11 +2,12 @@
 
 import traceback
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from pathlib import Path
 from tkinter import StringVar, Text, Tk, Toplevel, filedialog, font, ttk
 
 from .duplicates import find_duplicates
-from .engine import execute, history, preview_undo, undo
+from .engine import execute, history, load_run, preview_undo, undo
 from .paths import FilePilotError
 from .quarantine import plan_quarantine
 
@@ -74,10 +75,10 @@ class DuplicateWindow:
             controls, text="Review selected copies…", command=self.review_copies
         )
         self.review.pack(side="left", padx=8)
-        self.restore = ttk.Button(
-            controls, text="Review last restore…", command=self.review_restore
+        self.history_button = ttk.Button(
+            controls, text="Quarantine history…", command=self.open_history
         )
-        self.restore.pack(side="right")
+        self.history_button.pack(side="right")
         ttk.Label(frame, textvariable=self.keeper_text, wraplength=680).pack(anchor="w")
         ttk.Separator(frame).pack(fill="x", pady=8)
         ttk.Label(frame, textvariable=self.status, wraplength=680).pack(anchor="w")
@@ -135,7 +136,7 @@ class DuplicateWindow:
         allowed = {
             self.browse: True,
             self.rescan: self.folder is not None,
-            self.restore: self.folder is not None,
+            self.history_button: self.folder is not None,
             self.keep: self.group is not None and len(selected) == 1,
             self.review: self.keeper is not None and any(row != self.keeper for row in selected),
         }
@@ -243,24 +244,101 @@ class DuplicateWindow:
 
         self.work("Checking selected copies…", prepare, preview)
 
-    def review_restore(self):
+    def open_history(self):
         folder = self.folder
 
-        def prepare():
-            run = next(
-                (
-                    entry
-                    for entry in history(folder)
-                    if entry.get("kind") == "quarantine" and entry["status"] != "undone"
-                ),
-                None,
-            )
-            if run is None:
-                raise FilePilotError("There is no quarantine run to restore in this folder.")
-            return run["id"], preview_undo(folder, run["id"])
+        def read_runs():
+            return [run for run in history(folder) if run.get("kind") == "quarantine"]
 
-        def preview(result):
-            run_id, moves = result
+        self.work(
+            "Loading quarantine history…", read_runs, lambda runs: self.show_history(folder, runs)
+        )
+
+    def show_history(self, folder, runs):
+        self.status.set(f"{len(runs)} quarantine runs")
+        dialog = Toplevel(self.window)
+        dialog.title("Quarantine history")
+        dialog.transient(self.window)
+        dialog.geometry("800x400")
+        dialog.minsize(580, 280)
+
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=str(folder), wraplength=680).pack(anchor="w", pady=(0, 8))
+        table_frame = ttk.Frame(frame)
+        table_frame.pack(fill="both", expand=True)
+        table = self.make_table(table_frame, ("files", "status", "id"), "Time (local)", "browse")
+        table.configure(show="tree headings")
+        table.heading("files", text="Files")
+        table.heading("status", text="Status")
+        table.heading("id", text="Run ID")
+        table.column("#0", width=168, minwidth=145, stretch=False)
+        table.column("files", width=62, minwidth=50, stretch=False, anchor="e")
+        table.column("status", width=115, minwidth=95, stretch=False)
+        table.column("id", width=260, minwidth=210)
+        by_id = {run["id"]: run for run in runs}
+        for run in runs:
+            try:
+                stamp = datetime.fromisoformat(run["created"]).astimezone()
+                created = stamp.strftime("%Y-%m-%d %H:%M:%S")
+            except ValueError:
+                created = run["created"]
+            table.insert(
+                "",
+                "end",
+                iid=run["id"],
+                text=created,
+                values=(len(run["entries"]), run["status"].replace("_", " "), run["id"]),
+            )
+
+        footer = ttk.Frame(frame, padding=(0, 10, 0, 0))
+        footer.pack(fill="x")
+        detail = StringVar(dialog)
+        ttk.Label(footer, textvariable=detail).pack(side="left")
+
+        def select_run():
+            rows = table.selection()
+            return by_id[rows[0]] if rows else None
+
+        def update_selection(_event=None):
+            selected = select_run()
+            available = selected is not None and selected["status"] != "undone"
+            review.state(["!disabled"] if available else ["disabled"])
+            if not runs:
+                detail.set("No quarantine runs in this folder.")
+            elif selected and not available:
+                detail.set("This run has already been restored.")
+            else:
+                detail.set("Select a run to review the paths to restore.")
+
+        def open_preview():
+            selected = select_run()
+            if selected and selected["status"] != "undone":
+                dialog.destroy()
+                self.review_restore(folder, selected["id"])
+
+        close = ttk.Button(footer, text="Close", command=dialog.destroy)
+        close.pack(side="right")
+        review = ttk.Button(footer, text="Review restore…", command=open_preview)
+        review.pack(side="right", padx=(0, 8))
+        table.bind("<<TreeviewSelect>>", update_selection)
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        if runs:
+            table.selection_set(runs[0]["id"])
+            table.focus(runs[0]["id"])
+        update_selection()
+        dialog.wait_visibility()
+        dialog.grab_set()
+        (table if runs else close).focus_set()
+
+    def review_restore(self, folder, run_id):
+        def prepare():
+            run = load_run(folder, run_id)
+            if run.get("kind") != "quarantine" or run["status"] == "undone":
+                raise FilePilotError("This quarantine run is no longer available to restore.")
+            return preview_undo(folder, run_id)
+
+        def preview(moves):
             lines = [f"Folder: {folder}", f"Quarantine run: {run_id}", ""]
             lines.extend(
                 f"{entry['source']}\n  → {entry['target']}\n  "
@@ -274,7 +352,7 @@ class DuplicateWindow:
 
             self.confirm("Review restore", "\n".join(lines), "Restore files", restore)
 
-        self.work("Checking the latest quarantine run…", prepare, preview)
+        self.work("Checking the selected quarantine run…", prepare, preview)
 
     def show_run(self, run):
         errors = [entry for entry in run["entries"] if entry.get("error")]
