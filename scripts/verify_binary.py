@@ -63,7 +63,7 @@ def exercise_desktop(executable: Path, work: Path, environment: dict[str, str]) 
         try:
             deadline = time.monotonic() + 25
             while time.monotonic() < deadline and process.poll() is None:
-                window = user.FindWindowW(None, "FilePilot — Duplicate Review")
+                window = user.FindWindowW(None, "FilePilot — Desktop")
                 if window and belongs_to_test(window):
                     require(user.PostMessageW(window, 0x0010, 0, 0), "Could not close the desktop")
                     require(process.wait(timeout=10) == 0, "Desktop exited with an error")

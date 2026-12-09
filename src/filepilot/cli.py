@@ -81,7 +81,7 @@ def _parser() -> argparse.ArgumentParser:
         "--apply", action="store_true", help="Actually move the selected copies."
     )
     quarantine.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
-    commands.add_parser("gui", help="Open the desktop duplicate review.")
+    commands.add_parser("gui", help="Open desktop file management.")
     apply_saved = commands.add_parser(
         "apply", help="Validate a saved plan; move only with --apply."
     )

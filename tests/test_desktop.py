@@ -56,7 +56,7 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(len(confirmed), 1, self.app.status.get())
         return confirmed[0]
 
-    def history_controls(self):
+    def history_controls(self, button=None):
         from tkinter import Toplevel, ttk
 
         def descendants(widget):
@@ -65,7 +65,7 @@ class DesktopTests(unittest.TestCase):
                 yield from descendants(child)
 
         self.window.deiconify()
-        self.app.history_button.invoke()
+        (button or self.app.history_button).invoke()
         self.wait_for(lambda: not self.app.busy)
         dialog = next(
             widget for widget in self.window.winfo_children() if isinstance(widget, Toplevel)
@@ -140,6 +140,80 @@ class DesktopTests(unittest.TestCase):
         self.assertIn("→ نسخه/copy.jpg\n  blocked Original path is occupied", preview)
         self.assertEqual(self.copy.read_bytes(), b"replacement")
         self.assertEqual(history(self.folder)[0]["status"], "completed")
+
+    def organization_preview(self):
+        self.app.tabs.select(1)
+        self.app.preview_moves.invoke()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertIsNotNone(self.app.organization, self.app.status.get())
+        self.assertTrue(self.app.apply_moves.instate(["!disabled"]))
+        return self.app.organization[0]
+
+    def test_organize_previews_paths_and_rules_and_restores_from_history(self):
+        plan = self.organization_preview()
+        (move,) = plan.moves
+        self.assertEqual(move.source, self.keep.name)
+        rows = [self.app.moves.item(row) for row in self.app.moves.get_children()]
+        self.assertTrue(
+            any(
+                row["text"] == move.source and tuple(row["values"]) == (move.target, move.rule)
+                for row in rows
+            )
+        )
+        _, summary, _, apply = self.get_preview(self.app.apply_moves)
+        self.assertIn(move.target, summary)
+        self.assertIn(move.rule, summary)
+        self.assertEqual(history(self.folder), [])
+        self.assertTrue(self.keep.exists())
+
+        # Files added after preview must not be added to the confirmed plan.
+        late = self.folder / "late.pdf"
+        late.write_bytes(b"added later")
+        apply()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertEqual((self.folder / move.target).read_bytes(), b"identical")
+        self.assertTrue(late.exists())
+        self.assertFalse(self.keep.exists())
+
+        (run,) = history(self.folder)
+        _, table, review = self.history_controls(self.app.organization_history)
+        self.assertEqual(table.get_children(), (run["id"],))
+        _, summary, _, restore = self.get_preview(review)
+        self.assertIn(move.target, summary)
+        restore()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertEqual(self.keep.read_bytes(), b"identical")
+        self.assertFalse((self.folder / move.target).exists())
+
+    def test_organize_refuses_new_destination_occupant_before_any_move(self):
+        other = self.folder / "another.jpg"
+        other.write_bytes(b"another")
+        plan = self.organization_preview()
+        _, _, _, apply = self.get_preview(self.app.apply_moves)
+        target = self.folder / plan.moves[-1].target
+        target.parent.mkdir()
+        target.write_bytes(b"occupant")
+
+        apply()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertIn("destination is occupied", self.app.status.get())
+        self.assertTrue(other.exists())
+        self.assertTrue(self.keep.exists())
+        self.assertEqual(target.read_bytes(), b"occupant")
+        self.assertEqual(history(self.folder), [])
+
+    def test_organize_rechecks_content_even_when_size_and_time_match(self):
+        self.organization_preview()
+        _, _, _, apply = self.get_preview(self.app.apply_moves)
+        stat = self.keep.stat()
+        self.keep.write_bytes(b"different")
+        os.utime(self.keep, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+        apply()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertIn("File content changed", self.app.status.get())
+        self.assertEqual(self.keep.read_bytes(), b"different")
+        self.assertEqual(history(self.folder), [])
 
     def test_empty_history_disables_restore(self):
         dialog, table, review = self.history_controls()

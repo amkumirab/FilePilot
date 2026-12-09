@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-09
 
 ### Added
 
+- The desktop Organize tab previews paths and rules, then verifies reviewed files
+  and destinations before moving them. Organization history can restore a run.
 - Desktop quarantine history lists runs by time, file count, and status.
 - Select a run to preview its restore paths and blocked files before restoring.
 

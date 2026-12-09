@@ -1,8 +1,12 @@
-# FilePilot 0.6.0
+# FilePilot 0.7.0
 
 Double-click FilePilot.exe to open the desktop duplicate review. Choose a folder,
 select the file to keep, and preview the copies you select for quarantine.
-Review last restore previews recovery from the latest quarantine run.
+Open Quarantine history to review and restore a specific quarantine run.
+
+Use the Organize tab to preview paths and built-in rules before confirming moves.
+FilePilot checks the reviewed files and destinations before applying the plan.
+Open Organization history to review and restore an organization run.
 
 The command-line workflow is also available:
 

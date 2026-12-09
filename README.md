@@ -57,7 +57,7 @@ The ZIP includes sample rules, an offline guide, licenses, and build information
 Use the release's `SHA256SUMS.txt` to verify the downloaded ZIP. The executable
 is unsigned. See [Windows builds and releases](docs/windows-release.md).
 
-## Desktop duplicate review
+## Desktop file management
 
 On Windows, double-click `FilePilot.exe` after extracting the ZIP.
 From PowerShell, open the same window with `.\FilePilot.exe gui`.
@@ -69,6 +69,12 @@ From a source installation with Tcl/Tk, run `filepilot gui`.
    **Review selected copies** and confirm the paths before moving them.
 4. To recover files, open **Quarantine history** and choose a run. Review the
    paths and any blocked files, then confirm the restore.
+
+Open the **Organize** tab and click **Preview organization** to see current paths,
+destinations, rules, and skipped items. This tab uses the built-in rules on files
+directly in the chosen folder. **Review and move** confirms the displayed plan,
+then checks the source content and destination availability before moving files.
+Use **Organization history** to preview and restore an earlier run.
 
 The Windows build uses the same executable for the desktop and command line,
 so a console window may remain open alongside the review window.

@@ -1,4 +1,4 @@
-"""Desktop review of duplicate groups and reversible quarantine runs."""
+"""Desktop duplicate review, folder organization, and restore."""
 
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -7,11 +7,12 @@ from pathlib import Path
 from tkinter import StringVar, Text, Tk, Toplevel, filedialog, font, ttk
 
 from .duplicates import find_duplicates
-from .engine import execute, history, load_run, preview_undo, undo
+from .engine import execute, history, load_run, preview_undo, undo, validate_plan
 from .paths import FilePilotError
+from .planner import build_plan
 from .quarantine import plan_quarantine
 
-TITLE = "FilePilot — Duplicate Review"
+TITLE = "FilePilot — Desktop"
 
 
 class DuplicateWindow:
@@ -21,10 +22,11 @@ class DuplicateWindow:
         self.report = None
         self.group = None
         self.keeper = None
+        self.organization = None
         self.busy = False
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.folder_text = StringVar(window, "No folder selected")
-        self.status = StringVar(window, "Choose a folder to find identical files.")
+        self.status = StringVar(window, "Choose a folder to get started.")
         self.keeper_text = StringVar(window, "Choose which file to keep.")
 
         window.title(TITLE)
@@ -33,7 +35,7 @@ class DuplicateWindow:
         window.protocol("WM_DELETE_WINDOW", self.close)
         frame = ttk.Frame(window, padding=20)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Duplicate review", font=("Segoe UI", 22, "bold")).pack(anchor="w")
+        ttk.Label(frame, text="FilePilot", font=("Segoe UI", 22, "bold")).pack(anchor="w")
 
         toolbar = ttk.Frame(frame, padding=(0, 12))
         toolbar.pack(fill="x")
@@ -42,10 +44,17 @@ class DuplicateWindow:
         ttk.Entry(toolbar, textvariable=self.folder_text, state="readonly").pack(
             side="left", fill="x", expand=True, padx=8
         )
-        self.rescan = ttk.Button(toolbar, text="Rescan", command=self.scan)
-        self.rescan.pack(side="left")
+        tabs = ttk.Notebook(frame)
+        tabs.pack(fill="both", expand=True)
+        self.tabs = tabs
+        duplicates_tab = ttk.Frame(tabs, padding=(0, 10))
+        self.duplicates_tab = duplicates_tab
+        organize_tab = ttk.Frame(tabs, padding=(0, 10))
+        tabs.add(duplicates_tab, text="Duplicates")
+        tabs.add(organize_tab, text="Organize")
+        tabs.enable_traversal()
 
-        panes = ttk.Panedwindow(frame, orient="horizontal")
+        panes = ttk.Panedwindow(duplicates_tab, orient="horizontal")
         panes.pack(fill="both", expand=True)
         groups_panel = ttk.LabelFrame(panes, text="Duplicate groups", padding=8)
         files_panel = ttk.LabelFrame(panes, text="Files in this group", padding=8)
@@ -67,7 +76,7 @@ class DuplicateWindow:
         self.files.column("role", width=90, stretch=False)
         self.files.bind("<<TreeviewSelect>>", lambda _event: self.sync_controls())
 
-        controls = ttk.Frame(frame, padding=(0, 12))
+        controls = ttk.Frame(duplicates_tab, padding=(0, 12))
         controls.pack(fill="x")
         self.keep = ttk.Button(controls, text="Keep selected file", command=self.choose_keeper)
         self.keep.pack(side="left")
@@ -79,11 +88,42 @@ class DuplicateWindow:
             controls, text="Quarantine history…", command=self.open_history
         )
         self.history_button.pack(side="right")
-        ttk.Label(frame, textvariable=self.keeper_text, wraplength=680).pack(anchor="w")
+        self.rescan = ttk.Button(controls, text="Rescan", command=self.scan)
+        self.rescan.pack(side="right", padx=(0, 8))
+        ttk.Label(duplicates_tab, textvariable=self.keeper_text, wraplength=680).pack(anchor="w")
+        self.build_organize_tab(organize_tab)
         ttk.Separator(frame).pack(fill="x", pady=8)
         ttk.Label(frame, textvariable=self.status, wraplength=680).pack(anchor="w")
         self.sync_controls()
         self.browse.focus_set()
+
+    def build_organize_tab(self, tab):
+        ttk.Label(tab, text="Sort files directly in this folder using built-in rules.").pack(
+            anchor="w", pady=(0, 8)
+        )
+        table_frame = ttk.Frame(tab)
+        table_frame.pack(fill="both", expand=True)
+        self.moves = self.make_table(table_frame, ("destination", "rule"), "Current path", "browse")
+        self.moves.configure(show="tree headings")
+        self.moves.heading("destination", text="Destination")
+        self.moves.heading("rule", text="Rule or skip reason")
+        self.moves.column("#0", width=265, minwidth=180)
+        self.moves.column("destination", width=330, minwidth=210)
+        self.moves.column("rule", width=220, minwidth=140)
+        controls = ttk.Frame(tab, padding=(0, 12))
+        controls.pack(fill="x")
+        self.preview_moves = ttk.Button(
+            controls, text="Preview organization", command=self.plan_organization
+        )
+        self.preview_moves.pack(side="left")
+        self.apply_moves = ttk.Button(
+            controls, text="Review and move…", command=self.review_organization
+        )
+        self.apply_moves.pack(side="left", padx=8)
+        self.organization_history = ttk.Button(
+            controls, text="Organization history…", command=lambda: self.open_history("organize")
+        )
+        self.organization_history.pack(side="right")
 
     @staticmethod
     def make_table(parent, columns, heading, mode):
@@ -137,6 +177,9 @@ class DuplicateWindow:
             self.browse: True,
             self.rescan: self.folder is not None,
             self.history_button: self.folder is not None,
+            self.preview_moves: self.folder is not None,
+            self.apply_moves: self.organization is not None and bool(self.organization[0].moves),
+            self.organization_history: self.folder is not None,
             self.keep: self.group is not None and len(selected) == 1,
             self.review: self.keeper is not None and any(row != self.keeper for row in selected),
         }
@@ -148,7 +191,12 @@ class DuplicateWindow:
         if folder:
             self.folder = Path(folder)
             self.folder_text.set(str(self.folder))
-            self.scan()
+            self.clear_organization()
+            if self.tabs.select() == str(self.duplicates_tab):
+                self.scan()
+            else:
+                self.reset_report()
+                self.status.set("Preview organization to see the proposed moves.")
 
     def reset_report(self):
         self.report = self.group = self.keeper = None
@@ -156,6 +204,52 @@ class DuplicateWindow:
         self.files.delete(*self.files.get_children())
         self.keeper_text.set("Choose which file to keep.")
         self.sync_controls()
+
+    def clear_organization(self):
+        self.organization = None
+        self.moves.delete(*self.moves.get_children())
+        self.sync_controls()
+
+    def clear_results(self):
+        self.clear_organization()
+        self.reset_report()
+
+    def plan_organization(self):
+        folder = self.folder
+        self.clear_organization()
+
+        def prepare():
+            plan = build_plan(folder)
+            return plan, validate_plan(plan)
+
+        def show(result):
+            plan, _hashes = result
+            self.organization = result
+            for move in plan.moves:
+                self.moves.insert("", "end", text=move.source, values=(move.target, move.rule))
+            for skipped in plan.skipped:
+                self.moves.insert(
+                    "", "end", text=skipped.source, values=("Skipped", skipped.reason)
+                )
+            self.status.set(f"{len(plan.moves)} proposed moves · {len(plan.skipped)} skipped")
+            self.sync_controls()
+
+        self.work("Building organization preview…", prepare, show)
+
+    def review_organization(self):
+        plan, hashes = self.organization
+        lines = [f"Folder: {plan.root}", f"Files to move: {len(plan.moves)}", ""]
+        lines.extend(f"{move.source}\n  → {move.target}  [{move.rule}]\n" for move in plan.moves)
+
+        def apply():
+            self.clear_results()
+            self.work(
+                "Applying reviewed moves…",
+                lambda: execute(plan, hashes=hashes),
+                self.show_run,
+            )
+
+        self.confirm("Review organization", "\n".join(lines), "Move files", apply)
 
     def scan(self):
         folder = self.folder
@@ -233,7 +327,7 @@ class DuplicateWindow:
             lines.extend(f"{move.source}\n  → {move.target}\n" for move in plan.moves)
 
             def apply():
-                self.reset_report()
+                self.clear_results()
                 self.work(
                     "Moving copies to quarantine…",
                     lambda: execute(plan, keeper=kept, hashes=hashes),
@@ -244,20 +338,23 @@ class DuplicateWindow:
 
         self.work("Checking selected copies…", prepare, preview)
 
-    def open_history(self):
+    def open_history(self, kind="quarantine"):
         folder = self.folder
+        label = "Quarantine" if kind == "quarantine" else "Organization"
 
         def read_runs():
-            return [run for run in history(folder) if run.get("kind") == "quarantine"]
+            return [run for run in history(folder) if run.get("kind", "organize") == kind]
 
         self.work(
-            "Loading quarantine history…", read_runs, lambda runs: self.show_history(folder, runs)
+            f"Loading {label.lower()} history…",
+            read_runs,
+            lambda runs: self.show_history(folder, runs, kind, label),
         )
 
-    def show_history(self, folder, runs):
-        self.status.set(f"{len(runs)} quarantine runs")
+    def show_history(self, folder, runs, kind, label):
+        self.status.set(f"{len(runs)} {label.lower()} runs")
         dialog = Toplevel(self.window)
-        dialog.title("Quarantine history")
+        dialog.title(f"{label} history")
         dialog.transient(self.window)
         dialog.geometry("800x400")
         dialog.minsize(580, 280)
@@ -305,7 +402,7 @@ class DuplicateWindow:
             available = selected is not None and selected["status"] != "undone"
             review.state(["!disabled"] if available else ["disabled"])
             if not runs:
-                detail.set("No quarantine runs in this folder.")
+                detail.set(f"No {label.lower()} runs in this folder.")
             elif selected and not available:
                 detail.set("This run has already been restored.")
             else:
@@ -315,7 +412,7 @@ class DuplicateWindow:
             selected = select_run()
             if selected and selected["status"] != "undone":
                 dialog.destroy()
-                self.review_restore(folder, selected["id"])
+                self.review_restore(folder, selected["id"], kind, label)
 
         close = ttk.Button(footer, text="Close", command=dialog.destroy)
         close.pack(side="right")
@@ -331,15 +428,15 @@ class DuplicateWindow:
         dialog.grab_set()
         (table if runs else close).focus_set()
 
-    def review_restore(self, folder, run_id):
+    def review_restore(self, folder, run_id, kind, label):
         def prepare():
             run = load_run(folder, run_id)
-            if run.get("kind") != "quarantine" or run["status"] == "undone":
-                raise FilePilotError("This quarantine run is no longer available to restore.")
+            if run.get("kind", "organize") != kind or run["status"] == "undone":
+                raise FilePilotError("This run is no longer available to restore.")
             return preview_undo(folder, run_id)
 
         def preview(moves):
-            lines = [f"Folder: {folder}", f"Quarantine run: {run_id}", ""]
+            lines = [f"Folder: {folder}", f"{label} run: {run_id}", ""]
             lines.extend(
                 f"{entry['source']}\n  → {entry['target']}\n  "
                 f"{entry['status']} {entry.get('reason', '')}\n"
@@ -347,18 +444,16 @@ class DuplicateWindow:
             )
 
             def restore():
-                self.reset_report()
+                self.clear_results()
                 self.work("Restoring files…", lambda: undo(folder, run_id), self.show_run)
 
             self.confirm("Review restore", "\n".join(lines), "Restore files", restore)
 
-        self.work("Checking the selected quarantine run…", prepare, preview)
+        self.work("Checking the selected run…", prepare, preview)
 
     def show_run(self, run):
         errors = [entry for entry in run["entries"] if entry.get("error")]
-        message = (
-            f"Run {run['id']} · {run['status'].replace('_', ' ')}. Rescan to refresh the file list."
-        )
+        message = f"Run {run['id']} · {run['status'].replace('_', ' ')}. Refresh the preview."
         if errors:
             message += f" {len(errors)} errors. {errors[0]['source']!r}: {errors[0]['error']}"
         self.status.set(message)
