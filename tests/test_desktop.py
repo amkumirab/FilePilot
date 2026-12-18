@@ -1,3 +1,4 @@
+import gc
 import os
 import tempfile
 import time
@@ -26,7 +27,7 @@ class DesktopTests(unittest.TestCase):
         self.keep.write_bytes(b"identical")
         self.copy.write_bytes(b"identical")
         self.window = Tk()
-        self.addCleanup(self.window.destroy)
+        self.addCleanup(self.close_window)
         self.window.withdraw()
         self.app = DuplicateWindow(self.window)
         self.addCleanup(self.app.worker.shutdown)
@@ -38,6 +39,11 @@ class DesktopTests(unittest.TestCase):
         self.app.keep.invoke()
         self.app.files.selection_set("1")
         self.window.update()
+
+    def close_window(self):
+        self.window.destroy()
+        self.app = self.window = None
+        gc.collect()
 
     def wait_for(self, condition):
         deadline = time.monotonic() + 8
@@ -214,6 +220,61 @@ class DesktopTests(unittest.TestCase):
         self.assertIn("File content changed", self.app.status.get())
         self.assertEqual(self.keep.read_bytes(), b"different")
         self.assertEqual(history(self.folder), [])
+
+    def choose_rules(self, path):
+        with patch("filepilot.desktop.filedialog.askopenfilename", return_value=str(path)):
+            self.app.choose_rules.invoke()
+
+    def test_custom_rules_replace_preview_and_leave_config_in_place(self):
+        default_plan = self.organization_preview()
+        config = self.folder / "rules.toml"
+        config.write_text('[[rules]]\nname = "Archive"\ntarget = "Archive"\n', encoding="utf-8")
+        self.choose_rules(config)
+        self.assertEqual(self.app.rules_text.get(), str(config))
+        self.assertTrue(self.app.apply_moves.instate(["disabled"]))
+        self.assertEqual(self.app.moves.get_children(), ())
+
+        (move,) = self.organization_preview().moves
+        self.assertEqual(move.target, f"Archive/{self.keep.name}")
+        self.assertEqual(move.rule, "Archive")
+        self.app.default_rules.invoke()
+        self.assertTrue(self.app.apply_moves.instate(["disabled"]))
+        self.assertEqual(self.organization_preview().moves, default_plan.moves)
+
+        self.choose_rules(config)
+        self.organization_preview()
+        _, summary, _, apply = self.get_preview(self.app.apply_moves)
+        self.assertIn(str(config), summary)
+        apply()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertEqual((self.folder / move.target).read_bytes(), b"identical")
+        self.assertTrue(config.exists())
+
+    def test_invalid_rules_prevent_preview_and_application(self):
+        self.organization_preview()
+        config = self.folder / "invalid.toml"
+        config.write_text("[[rules]\n", encoding="utf-8")
+        self.choose_rules(config)
+        self.app.preview_moves.invoke()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertIn("Invalid TOML", self.app.status.get())
+        self.assertTrue(self.app.apply_moves.instate(["disabled"]))
+        self.assertEqual(history(self.folder), [])
+        self.assertTrue(self.keep.exists())
+
+    def test_rules_changed_after_preview_require_a_new_plan(self):
+        self.app.tabs.select(1)
+        config = self.folder / "rules.toml"
+        config.write_text('[[rules]]\nname = "Archive"\ntarget = "Archive"\n', encoding="utf-8")
+        self.choose_rules(config)
+        self.organization_preview()
+        _, _, _, apply = self.get_preview(self.app.apply_moves)
+        config.write_text('[[rules]]\nname = "Archive"\ntarget = "Other"\n', encoding="utf-8")
+        apply()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertIn("Custom rules changed", self.app.status.get())
+        self.assertEqual(history(self.folder), [])
+        self.assertTrue(self.keep.exists())
 
     def test_empty_history_disables_restore(self):
         dialog, table, review = self.history_controls()

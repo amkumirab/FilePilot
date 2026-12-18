@@ -71,9 +71,10 @@ From a source installation with Tcl/Tk, run `filepilot gui`.
    paths and any blocked files, then confirm the restore.
 
 Open the **Organize** tab and click **Preview organization** to see current paths,
-destinations, rules, and skipped items. This tab uses the built-in rules on files
-directly in the chosen folder. **Review and move** confirms the displayed plan,
-then checks the source content and destination availability before moving files.
+destinations, rules, and skipped items for files directly in the chosen folder.
+Select **Choose rules file** to use a TOML file or **Use built-in rules** to return
+to the defaults. Preview again after changing the selection. **Review and move**
+checks the selected rules, source contents, and destinations before moving files.
 Use **Organization history** to preview and restore an earlier run.
 
 The Windows build uses the same executable for the desktop and command line,

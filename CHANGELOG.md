@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Select a custom TOML rules file from the desktop Organize tab and preview the
+  new plan before moving files.
+
 ## 0.7.0 - 2026-12-09
 
 ### Added

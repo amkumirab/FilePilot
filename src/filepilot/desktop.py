@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import StringVar, Text, Tk, Toplevel, filedialog, font, ttk
 
+from .config import DEFAULT_RULES, load_rules
 from .duplicates import find_duplicates
 from .engine import execute, history, load_run, preview_undo, undo, validate_plan
 from .paths import FilePilotError
@@ -23,6 +24,8 @@ class DuplicateWindow:
         self.group = None
         self.keeper = None
         self.organization = None
+        self.rules_file = None
+        self.rules_text = StringVar(window, "Built-in rules")
         self.busy = False
         self.worker = ThreadPoolExecutor(max_workers=1)
         self.folder_text = StringVar(window, "No folder selected")
@@ -98,9 +101,20 @@ class DuplicateWindow:
         self.browse.focus_set()
 
     def build_organize_tab(self, tab):
-        ttk.Label(tab, text="Sort files directly in this folder using built-in rules.").pack(
-            anchor="w", pady=(0, 8)
+        rules = ttk.Frame(tab)
+        rules.pack(fill="x", pady=(0, 8))
+        ttk.Label(rules, text="Rules").pack(side="left")
+        ttk.Entry(rules, textvariable=self.rules_text, state="readonly").pack(
+            side="left", fill="x", expand=True, padx=8
         )
+        self.choose_rules = ttk.Button(
+            rules, text="Choose rules file…", command=self.choose_rules_file
+        )
+        self.choose_rules.pack(side="left")
+        self.default_rules = ttk.Button(
+            rules, text="Use built-in rules", command=lambda: self.set_rules_file(None)
+        )
+        self.default_rules.pack(side="left", padx=(8, 0))
         table_frame = ttk.Frame(tab)
         table_frame.pack(fill="both", expand=True)
         self.moves = self.make_table(table_frame, ("destination", "rule"), "Current path", "browse")
@@ -155,21 +169,21 @@ class DuplicateWindow:
         self.sync_controls()
         future = self.worker.submit(operation)
 
-        def poll():
-            if not future.done():
-                self.window.after(35, poll)
-                return
-            self.busy = False
-            self.sync_controls()
-            try:
-                done(future.result())
-            except (FilePilotError, OSError) as exc:
-                self.status.set(str(exc))
-            except Exception:
-                traceback.print_exc()
-                self.status.set("An unexpected error occurred. Check the console for details.")
+        self.window.after(35, self.poll_work, future, done)
 
-        self.window.after(35, poll)
+    def poll_work(self, future, done):
+        if not future.done():
+            self.window.after(35, self.poll_work, future, done)
+            return
+        self.busy = False
+        self.sync_controls()
+        try:
+            done(future.result())
+        except (FilePilotError, OSError, UnicodeError) as exc:
+            self.status.set(str(exc))
+        except Exception:
+            traceback.print_exc()
+            self.status.set("An unexpected error occurred. Check the console for details.")
 
     def sync_controls(self):
         selected = self.files.selection()
@@ -177,6 +191,8 @@ class DuplicateWindow:
             self.browse: True,
             self.rescan: self.folder is not None,
             self.history_button: self.folder is not None,
+            self.choose_rules: True,
+            self.default_rules: self.rules_file is not None,
             self.preview_moves: self.folder is not None,
             self.apply_moves: self.organization is not None and bool(self.organization[0].moves),
             self.organization_history: self.folder is not None,
@@ -214,16 +230,35 @@ class DuplicateWindow:
         self.clear_organization()
         self.reset_report()
 
+    def choose_rules_file(self):
+        selected = filedialog.askopenfilename(
+            parent=self.window, title="Choose rules file", filetypes=(("TOML rules", "*.toml"),)
+        )
+        if selected:
+            self.set_rules_file(Path(selected))
+
+    def set_rules_file(self, config: Path | None):
+        self.rules_file = config
+        self.rules_text.set(str(config) if config is not None else "Built-in rules")
+        self.clear_organization()
+        self.status.set(
+            "Preview organization with the selected rules."
+            if self.folder is not None
+            else "Choose a folder to preview organization."
+        )
+
     def plan_organization(self):
         folder = self.folder
+        config = self.rules_file
         self.clear_organization()
 
         def prepare():
-            plan = build_plan(folder)
-            return plan, validate_plan(plan)
+            rules = load_rules(config) if config is not None else DEFAULT_RULES
+            plan = build_plan(folder, rules, exclude=(config,) if config is not None else ())
+            return plan, validate_plan(plan), rules
 
         def show(result):
-            plan, _hashes = result
+            plan, _hashes, _rules = result
             self.organization = result
             for move in plan.moves:
                 self.moves.insert("", "end", text=move.source, values=(move.target, move.rule))
@@ -237,17 +272,26 @@ class DuplicateWindow:
         self.work("Building organization preview…", prepare, show)
 
     def review_organization(self):
-        plan, hashes = self.organization
-        lines = [f"Folder: {plan.root}", f"Files to move: {len(plan.moves)}", ""]
+        plan, hashes, rules = self.organization
+        config = self.rules_file
+        lines = [
+            f"Folder: {plan.root}",
+            f"Rules: {config if config is not None else 'Built-in rules'}",
+            f"Files to move: {len(plan.moves)}",
+            "",
+        ]
         lines.extend(f"{move.source}\n  → {move.target}  [{move.rule}]\n" for move in plan.moves)
+
+        def move_files():
+            if config is not None and load_rules(config) != rules:
+                raise FilePilotError(
+                    "Custom rules changed. Preview organization again before moving."
+                )
+            return execute(plan, hashes=hashes)
 
         def apply():
             self.clear_results()
-            self.work(
-                "Applying reviewed moves…",
-                lambda: execute(plan, hashes=hashes),
-                self.show_run,
-            )
+            self.work("Applying reviewed moves…", move_files, self.show_run)
 
         self.confirm("Review organization", "\n".join(lines), "Move files", apply)
 

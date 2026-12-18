@@ -3,7 +3,9 @@ FilePilot @VERSION@ | Windows x64
 Extract the ZIP and double-click FilePilot.exe to review duplicate files.
 Choose a folder, select a keeper, and review the copies you want to move.
 Open Quarantine history, choose a run and review the paths before restoring.
-Use Organize to preview built-in sorting rules and confirm the planned moves.
+Use Organize to preview sorting rules and confirm the planned moves.
+Choose rules file selects a custom TOML file. Use built-in rules resets the selection.
+Preview again after changing which rules you use.
 Organization history lets you select an earlier run and review its restore paths.
 
 For command-line use, open PowerShell in this folder and run:
