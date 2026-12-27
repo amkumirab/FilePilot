@@ -24,6 +24,30 @@ class RecoveryTests(unittest.TestCase):
         path.write_bytes(content)
         return path
 
+    def test_changed_parent_link_blocks_only_the_affected_restore(self):
+        self.file()
+        picture = self.file("photo.jpg", b"picture")
+        run = execute(build_plan(self.root))
+        docs = self.root / "Documents"
+        old = self.root / "old-documents"
+        docs.rename(old)
+        if os.name == "nt":
+            subprocess.run(
+                ["cmd", "/c", "mklink", "/J", str(docs), str(old)],
+                check=True,
+                capture_output=True,
+                timeout=10,
+            )
+        else:
+            docs.symlink_to(old, target_is_directory=True)
+        self.assertEqual(history(self.root)[0]["id"], run["id"])
+        preview = {m["target"]: m["status"] for m in preview_undo(self.root)}
+        self.assertEqual(preview, {"report.pdf": "blocked", "photo.jpg": "ready"})
+        self.assertEqual(undo(self.root)["status"], "undo_partial")
+        self.assertEqual(picture.read_bytes(), b"picture")
+        self.assertFalse((self.root / "report.pdf").exists())
+        self.assertEqual((old / "report.pdf").read_bytes(), b"original")
+
     def test_directory_replacing_organized_file_blocks_undo(self):
         self.file()
         execute(build_plan(self.root))

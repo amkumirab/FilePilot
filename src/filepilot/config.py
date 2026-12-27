@@ -96,10 +96,12 @@ target = "Pictures/{year}/{month}"
 
 
 def load_rules(path: Path) -> tuple[Rule, ...]:
+    if not path.is_file():
+        raise FilePilotError(f"Not a regular rules file: {path}")
     try:
-        with path.open("rb") as stream:
-            config = tomllib.load(stream)
-    except tomllib.TOMLDecodeError as exc:
+        # Windows editors may include a UTF-8 byte order mark.
+        config = tomllib.loads(path.read_bytes().decode("utf-8-sig"))
+    except (ValueError, RecursionError) as exc:
         raise FilePilotError(f"Invalid TOML in {path}: {exc}") from exc
     if set(config) != {"rules"} or not isinstance(config["rules"], list) or not config["rules"]:
         raise FilePilotError("Configuration must contain one or more [[rules]] records.")

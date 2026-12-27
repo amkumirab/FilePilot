@@ -85,7 +85,7 @@ def _parse(document) -> SavedPlan:
     ):
         raise FilePilotError("Unsupported saved-plan format or version.")
     root_text = document["root"]
-    if not isinstance(root_text, str) or not Path(root_text).is_absolute():
+    if not isinstance(root_text, str) or "\x00" in root_text or not Path(root_text).is_absolute():
         raise FilePilotError("A saved plan requires an absolute root directory.")
     root = root_directory(Path(root_text))
     if str(root) != root_text:

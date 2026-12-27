@@ -75,6 +75,11 @@ class PlannerTests(unittest.TestCase):
             with self.subTest(contents=contents), self.assertRaises(FilePilotError):
                 load_rules(config)
 
+    def test_windows_utf8_bom_is_accepted_in_rules(self):
+        config = self.root / "rules.toml"
+        config.write_text('[[rules]]\nname="Photos"\ntarget="Photos"\n', encoding="utf-8-sig")
+        self.assertEqual(load_rules(config), (Rule("Photos", (), "Photos"),))
+
     def test_loads_ordered_toml_rules(self):
         config = self.root / "rules.toml"
         config.write_text(

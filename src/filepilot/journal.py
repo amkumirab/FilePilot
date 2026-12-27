@@ -81,7 +81,8 @@ def save_run(root: Path, run: dict) -> None:
 def _validate(root: Path, run: dict, run_id: str) -> None:
     if (
         not isinstance(run, dict)
-        or run.get("version") != 1
+        or type(run.get("version")) is not int
+        or run["version"] != 1
         or run.get("id") != run_id
         or run.get("root") != str(root)
         or not isinstance(run.get("status"), str)
@@ -104,16 +105,20 @@ def _validate(root: Path, run: dict, run_id: str) -> None:
         source, target, digest = entry.get("source"), entry.get("target"), entry.get("sha256")
         if not isinstance(source, str) or not isinstance(target, str):
             raise FilePilotError(f"Invalid history paths in {run_id}")
+        # Validate recorded names here. The restore check resolves live paths
+        # per entry so a newly linked folder cannot hide unrelated history.
+        validate_relative(target)
         if kind == "quarantine":
-            validate_relative(target)
             valid_paths = target == quarantine_target(source)
         else:
-            safe_path(root, source)
-            safe_path(root, target)
+            validate_relative(source)
             valid_paths = "/" not in source and "/" in target
-        if not valid_paths or source.casefold() in sources or target.casefold() in targets:
+        # Original names belong to this filesystem. Casefold can merge distinct
+        # files (e.g. straße and strasse), even on Windows.
+        source_key = Path(source)
+        if not valid_paths or source_key in sources or target.casefold() in targets:
             raise FilePilotError(f"Invalid or duplicate history paths in {run_id}")
-        sources.add(source.casefold())
+        sources.add(source_key)
         targets.add(target.casefold())
         if digest is not None and (
             not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
@@ -121,6 +126,13 @@ def _validate(root: Path, run: dict, run_id: str) -> None:
             raise FilePilotError(f"Invalid file hash in {run_id}")
         if entry["status"] in {"pending", "moved", "undo_pending"} and digest is None:
             raise FilePilotError(f"Missing file hash in {run_id}")
+
+
+def _journal_object(pairs: list[tuple[str, object]]) -> dict:
+    record = dict(pairs)
+    if len(record) != len(pairs):
+        raise ValueError("Duplicate key in history journal.")
+    return record
 
 
 def load_run(root: Path, run_id: str | None = None) -> dict:
@@ -131,10 +143,12 @@ def load_run(root: Path, run_id: str | None = None) -> dict:
             raise FilePilotError("No run available to undo.")
         return candidates[0]
     path = _run_path(root, run_id)
+    if not path.is_file():
+        raise FilePilotError(f"History journal is missing or not a regular file: {run_id}")
     try:
         with path.open(encoding="utf-8") as stream:
-            run = json.load(stream)
-    except (json.JSONDecodeError, UnicodeError) as exc:
+            run = json.load(stream, object_pairs_hook=_journal_object)
+    except (ValueError, RecursionError) as exc:
         raise FilePilotError(f"Unreadable history journal: {run_id}") from exc
     _validate(root, run, run_id)
     return run

@@ -120,6 +120,7 @@ class SavedPlanTests(unittest.TestCase):
             {**valid, "extra": 0},
             {**valid, "root": 42},
             {**valid, "root": "relative"},
+            {**valid, "root": str(self.root) + "\x00"},
             {**valid, "moves": {}},
             {**valid, "skipped": {}},
             {**valid, "moves": [None]},

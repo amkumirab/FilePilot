@@ -34,6 +34,18 @@ class OrganizationTests(unittest.TestCase):
         }
         self.assertEqual({move.source: move.target for move in plan.moves}, expected)
 
+    def test_distinct_source_names_with_equal_casefold_can_be_undone(self):
+        names = ("straße.pdf", "strasse.pdf")
+        for index, name in enumerate(names):
+            self.file(name, bytes([index]))
+        plan = build_plan(self.root)
+        self.assertEqual(len(plan.moves), 2)
+        self.assertEqual(len({move.target.casefold() for move in plan.moves}), 2)
+        self.assertEqual(execute(plan)["status"], "completed")
+        self.assertEqual(undo(self.root)["status"], "undone")
+        for index, name in enumerate(names):
+            self.assertEqual((self.root / name).read_bytes(), bytes([index]))
+
     def test_numbering_skips_existing_files_and_directories(self):
         self.file()
         directory = self.root / "Documents"

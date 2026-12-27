@@ -63,6 +63,26 @@ class InputValidationTests(unittest.TestCase):
             with self.subTest(contents=contents), self.assertRaises(FilePilotError):
                 load_run(self.root, run["id"])
 
+    def test_invalid_journal_versions_and_ambiguous_json_are_rejected(self):
+        self.file()
+        run = execute(build_plan(self.root))
+        path = self.root / ".filepilot/runs" / f"{run['id']}.json"
+        for contents in (
+            json.dumps({**run, "version": True}),
+            json.dumps({**run, "version": 1.0}),
+            '{"id":"other",' + json.dumps(run)[1:],
+            "[" * 5000 + "]" * 5000,
+            "1" * 8000,
+        ):
+            with self.subTest(sample=contents[:30]), self.assertRaises(FilePilotError):
+                path.write_text(contents, encoding="utf-8")
+                load_run(self.root, run["id"])
+        self.assertEqual((self.root / "Documents/report.pdf").read_bytes(), b"original")
+
+    def test_nonregular_config_is_rejected(self):
+        with self.assertRaisesRegex(FilePilotError, "regular rules file"):
+            load_rules(self.root)
+
     def test_invalid_config_values_are_rejected(self):
         path = self.root / "rules.toml"
         contents = [
