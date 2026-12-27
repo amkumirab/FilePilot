@@ -8,7 +8,7 @@ from tkinter import StringVar, Text, Tk, Toplevel, filedialog, font, ttk
 
 from .config import DEFAULT_RULES, load_rules
 from .duplicates import find_duplicates
-from .engine import execute, history, load_run, preview_undo, undo, validate_plan
+from .engine import execute, history, review_undo, undo, validate_plan
 from .paths import FilePilotError
 from .planner import build_plan
 from .quarantine import plan_quarantine
@@ -474,22 +474,25 @@ class DuplicateWindow:
 
     def review_restore(self, folder, run_id, kind, label):
         def prepare():
-            run = load_run(folder, run_id)
+            review = review_undo(folder, run_id)
+            run = review.run
             if run.get("kind", "organize") != kind or run["status"] == "undone":
                 raise FilePilotError("This run is no longer available to restore.")
-            return preview_undo(folder, run_id)
+            return review
 
-        def preview(moves):
+        def preview(review):
             lines = [f"Folder: {folder}", f"{label} run: {run_id}", ""]
             lines.extend(
                 f"{entry['source']}\n  → {entry['target']}\n  "
                 f"{entry['status']} {entry.get('reason', '')}\n"
-                for entry in moves
+                for entry in review.moves
             )
 
             def restore():
                 self.clear_results()
-                self.work("Restoring files…", lambda: undo(folder, run_id), self.show_run)
+                self.work(
+                    "Restoring files…", lambda: undo(folder, run_id, reviewed=review), self.show_run
+                )
 
             self.confirm("Review restore", "\n".join(lines), "Restore files", restore)
 

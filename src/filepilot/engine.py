@@ -3,14 +3,31 @@
 import hashlib
 import os
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
 from .journal import history, load_run, locked, save_run
-from .paths import FilePilotError, quarantine_target, root_directory, safe_path
+from .paths import (
+    FilePilotError,
+    exact_source,
+    independent_files,
+    quarantine_target,
+    root_directory,
+    safe_path,
+)
 from .planner import Move, Plan
 
-__all__ = ["execute", "history", "load_run", "preview_undo", "undo", "validate_plan"]
+__all__ = [
+    "UndoReview",
+    "execute",
+    "history",
+    "load_run",
+    "preview_undo",
+    "review_undo",
+    "undo",
+    "validate_plan",
+]
 
 
 def _digest(path: Path) -> str:
@@ -43,7 +60,7 @@ def _unchanged(source: Path, move: Move) -> None:
 
 
 def source_digest(root: Path, move: Move) -> str:
-    source = safe_path(root, move.source)
+    source = exact_source(root, move.source)
     _unchanged(source, move)
     digest = _digest(source)
     _unchanged(source, move)
@@ -73,6 +90,8 @@ def validate_plan(plan: Plan, hashes: tuple[str, ...] | None = None) -> tuple[st
     root = root_directory(plan.root)
     if hashes is not None and len(hashes) != len(plan.moves):
         raise FilePilotError("The plan has an invalid number of file hashes.")
+    if len({Path(move.source) for move in plan.moves}) != len(plan.moves):
+        raise FilePilotError("The plan contains duplicate source paths.")
     observed = []
     for index, move in enumerate(plan.moves):
         digest = source_digest(root, move)
@@ -121,8 +140,10 @@ def execute(
             raise FilePilotError("Invalid quarantine plan.")
         run["kind"] = "quarantine"
     with locked(root):
-        if keeper is not None and source_digest(root, keeper) != hashes[0]:
-            raise FilePilotError(f"Kept file changed since planning: {keeper.source}")
+        if keeper is not None:
+            independent_files(root, (keeper.source, *(move.source for move in plan.moves)))
+            if source_digest(root, keeper) != hashes[0]:
+                raise FilePilotError(f"Kept file changed since planning: {keeper.source}")
         if hashes is not None:
             validate_plan(plan, hashes)
         save_run(root, run)
@@ -179,7 +200,14 @@ def _restorable(root: Path, entry: dict) -> tuple[Path, Path] | None:
     return target, source
 
 
-def preview_undo(root: Path, run_id: str | None = None) -> list[dict]:
+@dataclass(frozen=True)
+class UndoReview:
+    run: dict
+    moves: list[dict]
+
+
+def review_undo(root: Path, run_id: str | None = None) -> UndoReview:
+    """Capture the journal and restore decisions shown in one review."""
     root = root_directory(root)
     run = load_run(root, run_id)
     moves = []
@@ -193,15 +221,24 @@ def preview_undo(root: Path, run_id: str | None = None) -> list[dict]:
         except (OSError, FilePilotError) as exc:
             move.update(status="blocked", reason=str(exc))
         moves.append(move)
-    return moves
+    return UndoReview(run, moves)
 
 
-def undo(root: Path, run_id: str | None = None) -> dict:
+def preview_undo(root: Path, run_id: str | None = None) -> list[dict]:
+    return review_undo(root, run_id).moves
+
+
+def undo(root: Path, run_id: str | None = None, *, reviewed: UndoReview | None = None) -> dict:
     root = root_directory(root)
     # Don't create state when there is nothing to undo.
     run = load_run(root, run_id)
     with locked(root):
         run = load_run(root, run["id"])
+        allowed = None
+        if reviewed is not None:
+            if run != reviewed.run:
+                raise FilePilotError("History changed. Review the run again before restoring.")
+            allowed = {move["target"] for move in reviewed.moves if move["status"] == "ready"}
         run["status"] = "undoing"
         save_run(root, run)
         for entry in reversed(run["entries"]):
@@ -210,6 +247,8 @@ def undo(root: Path, run_id: str | None = None) -> dict:
             entry.pop("error", None)
             try:
                 paths = _restorable(root, entry)
+                if paths is not None and allowed is not None and entry["source"] not in allowed:
+                    raise FilePilotError("This file was not ready at review. Review the run again.")
             except (OSError, FilePilotError) as exc:
                 entry["error"] = str(exc)
                 save_run(root, run)

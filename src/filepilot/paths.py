@@ -1,5 +1,6 @@
 """Constrain all file operations to the selected directory."""
 
+import os
 import stat
 from pathlib import Path
 
@@ -64,3 +65,29 @@ def safe_path(root: Path, relative: str, *, internal: bool = False) -> Path:
     if not candidate.resolve().is_relative_to(root):
         raise FilePilotError(f"Path escapes the selected folder: {relative}")
     return candidate
+
+
+def exact_source(root: Path, relative: str) -> Path:
+    path = safe_path(root, relative)
+    if path.resolve(strict=True).relative_to(root).as_posix() != relative:
+        raise FilePilotError(f"Use the exact relative path reported for this file: {relative}")
+    return path
+
+
+def independent_files(root: Path, names: tuple[str, ...]) -> dict[str, os.stat_result]:
+    """Check that the keeper and copies are separate, exactly named regular files."""
+    if len({name.casefold() for name in names}) != len(names):
+        raise FilePilotError("Select distinct paths for the kept file and each copy.")
+    identities = set()
+    files = {}
+    for relative in names:
+        path = exact_source(root, relative)
+        info = path.stat(follow_symlinks=False)
+        if not stat.S_ISREG(info.st_mode):
+            raise FilePilotError(f"Not a regular file: {relative}")
+        identity = info.st_dev, info.st_ino
+        if info.st_ino and identity in identities:
+            raise FilePilotError(f"Hard-link aliases are not independent copies: {relative}")
+        identities.add(identity)
+        files[relative] = info
+    return files

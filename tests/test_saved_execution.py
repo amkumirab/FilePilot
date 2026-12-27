@@ -43,6 +43,16 @@ class SavedExecutionTests(unittest.TestCase):
         self.assertFalse((self.root / "Documents").exists())
         self.assertEqual(history(self.root), [])
 
+    def test_case_only_source_rename_requires_a_new_plan(self):
+        source = self.root / "b.pdf"
+        renamed = self.root / "B.pdf"
+        source.rename(renamed)
+        with self.assertRaises((FilePilotError, FileNotFoundError)):
+            self.apply()
+        self.assertEqual((self.root / "a.pdf").read_bytes(), b"first")
+        self.assertEqual(renamed.read_bytes(), b"second")
+        self.assertEqual(history(self.root), [])
+
     def test_occupied_last_destination_stops_the_whole_batch(self):
         (self.root / "Documents").mkdir()
         (self.root / "Documents/b.pdf").write_bytes(b"do not overwrite")

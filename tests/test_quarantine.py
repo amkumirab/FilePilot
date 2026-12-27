@@ -79,6 +79,36 @@ class QuarantineTests(unittest.TestCase):
         self.assertEqual(history(self.root), [])
         self.assertTrue(self.copy.exists())
 
+    def test_hard_link_substituted_after_preview_stops_the_entire_batch(self):
+        first = self.root / "first.jpg"
+        first.write_bytes(b"same")
+        stamp = self.keep.stat()
+        os.utime(self.copy, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        plan, keeper, hashes = plan_quarantine(
+            self.root, self.keep.name, [first.name, self.relative]
+        )
+        self.copy.unlink()
+        os.link(self.keep, self.copy)
+        with self.assertRaisesRegex(FilePilotError, "Hard-link"):
+            execute(plan, keeper=keeper, hashes=hashes)
+        self.assertEqual(history(self.root), [])
+        self.assertFalse(self.destination.exists())
+        self.assertEqual(first.read_bytes(), b"same")
+        self.assertTrue(os.path.samefile(self.copy, self.keep))
+
+    def test_empty_selection_mismatched_sizes_and_internal_copies_are_refused(self):
+        short = self.root / "short.jpg"
+        short.write_bytes(b"x")
+        self.destination.parent.mkdir(parents=True)
+        self.destination.write_bytes(b"same")
+        internal = self.destination.relative_to(self.root).as_posix()
+        for copies in ([], [short.name], [internal], [self.copy.parent.name]):
+            with self.subTest(copies=copies), self.assertRaises(FilePilotError):
+                plan_quarantine(self.root, self.keep.name, copies)
+        self.assertEqual(history(self.root), [])
+        self.assertEqual(self.destination.read_bytes(), b"same")
+        self.assertEqual(short.read_bytes(), b"x")
+
     def test_existing_quarantine_destination_is_preserved(self):
         self.destination.parent.mkdir(parents=True)
         self.destination.write_bytes(b"existing")

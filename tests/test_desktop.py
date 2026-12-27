@@ -1,4 +1,5 @@
 import gc
+import json
 import os
 import tempfile
 import time
@@ -9,6 +10,12 @@ from unittest.mock import patch
 from filepilot.engine import execute, history
 from filepilot.planner import build_plan
 from filepilot.quarantine import plan_quarantine
+
+
+def descendants(widget):
+    for child in widget.winfo_children():
+        yield child
+        yield from descendants(child)
 
 
 @unittest.skipUnless(os.name == "nt", "Windows desktop integration")
@@ -64,11 +71,6 @@ class DesktopTests(unittest.TestCase):
 
     def history_controls(self, button=None):
         from tkinter import Toplevel, ttk
-
-        def descendants(widget):
-            for child in widget.winfo_children():
-                yield child
-                yield from descendants(child)
 
         self.window.deiconify()
         (button or self.app.history_button).invoke()
@@ -147,6 +149,37 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(self.copy.read_bytes(), b"replacement")
         self.assertEqual(history(self.folder)[0]["status"], "completed")
 
+    def test_restore_does_not_move_a_copy_blocked_in_the_review(self):
+        plan, keeper, hashes = plan_quarantine(
+            self.folder, self.keep.name, [self.copy.relative_to(self.folder).as_posix()]
+        )
+        execute(plan, keeper=keeper, hashes=hashes)
+        self.copy.write_bytes(b"occupant")
+        _, _, review = self.history_controls()
+        _, summary, _, restore = self.get_preview(review)
+        self.assertIn("blocked", summary)
+        self.copy.unlink()
+        restore()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertFalse(self.copy.exists())
+        self.assertEqual((self.folder / plan.moves[0].target).read_bytes(), b"identical")
+        self.assertIn("review", self.app.status.get().lower())
+
+    def test_restore_refuses_a_journal_changed_after_review(self):
+        run = execute(build_plan(self.folder))
+        _, _, review = self.history_controls(self.app.organization_history)
+        _, summary, _, restore = self.get_preview(review)
+        self.assertIn(self.keep.name, summary)
+        journal = self.folder / ".filepilot" / "runs" / f"{run['id']}.json"
+        run["entries"][0]["source"] = "different.jpg"
+        journal.write_text(json.dumps(run), encoding="utf-8")
+        before = journal.read_bytes()
+        restore()
+        self.wait_for(lambda: not self.app.busy)
+        self.assertFalse((self.folder / "different.jpg").exists())
+        self.assertEqual(journal.read_bytes(), before)
+        self.assertIn("review", self.app.status.get().lower())
+
     def organization_preview(self):
         self.app.tabs.select(1)
         self.app.preview_moves.invoke()
@@ -154,6 +187,48 @@ class DesktopTests(unittest.TestCase):
         self.assertIsNotNone(self.app.organization, self.app.status.get())
         self.assertTrue(self.app.apply_moves.instate(["!disabled"]))
         return self.app.organization[0]
+
+    def test_organization_dialog_cancel_then_confirm_moves_only_reviewed_files(self):
+        from tkinter import Text, Toplevel, ttk
+
+        self.window.deiconify()
+        (move,) = self.organization_preview().moves
+
+        def press_in_review(label):
+            self.app.apply_moves.invoke()
+            dialog = self.window.grab_current()
+            self.assertIsInstance(dialog, Toplevel)
+            self.assertEqual(dialog.title(), "Review organization")
+            summary = next(w for w in descendants(dialog) if isinstance(w, Text))
+            self.assertIn(move.target, summary.get("1.0", "end"))
+            button = next(
+                w
+                for w in descendants(dialog)
+                if isinstance(w, ttk.Button) and w.cget("text") == label
+            )
+            button.invoke()
+            self.wait_for(lambda: not self.app.busy)
+
+        press_in_review("Cancel")
+        self.assertIn("cancelled", self.app.status.get())
+        self.assertEqual(self.keep.read_bytes(), b"identical")
+        self.assertFalse((self.folder / ".filepilot").exists())
+        press_in_review("Move files")
+        self.assertFalse(self.keep.exists())
+        self.assertEqual((self.folder / move.target).read_bytes(), b"identical")
+        self.assertEqual(self.copy.read_bytes(), b"identical")
+        self.assertEqual(len(history(self.folder)), 1)
+
+    def test_cancelling_rules_picker_retains_the_reviewed_plan(self):
+        config = self.folder / "rules.toml"
+        config.write_text('[[rules]]\nname="Archive"\ntarget="Archive"\n', encoding="utf-8")
+        self.choose_rules(config)
+        plan = self.organization_preview()
+        self.choose_rules("")
+        self.assertEqual(self.app.rules_file, config)
+        self.assertIs(self.app.organization[0], plan)
+        self.assertTrue(self.app.apply_moves.instate(["!disabled"]))
+        self.assertEqual(history(self.folder), [])
 
     def test_organize_previews_paths_and_rules_and_restores_from_history(self):
         plan = self.organization_preview()
