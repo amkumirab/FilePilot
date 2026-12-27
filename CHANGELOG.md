@@ -7,6 +7,17 @@
 - Select a custom TOML rules file from the desktop Organize tab and preview the
   new plan before moving files.
 
+### Fixed
+
+- Require full CLI option names so an abbreviated flag cannot trigger a move.
+- Recheck source spelling and hard links before applying reviewed moves.
+- Keep desktop restores tied to the reviewed history and ready paths.
+- Keep history readable for distinct names such as `straße.pdf` and `strasse.pdf`.
+  A new link in a restore path blocks that entry without hiding other runs.
+- Accept Windows UTF-8 rules files with a byte order mark. Report malformed
+  rules, ambiguous journals and unsupported polling intervals as input errors.
+- Continue watching when an input disappears during planning.
+
 ## 0.7.0 - 2026-12-09
 
 ### Added

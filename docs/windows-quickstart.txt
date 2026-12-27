@@ -7,6 +7,8 @@ Use Organize to preview sorting rules and confirm the planned moves.
 Choose rules file selects a custom TOML file. Use built-in rules resets the selection.
 Preview again after changing which rules you use.
 Organization history lets you select an earlier run and review its restore paths.
+Only files marked ready can be restored. If a blocked path becomes available,
+review the run again. Spell out --apply in full for command-line moves.
 
 For command-line use, open PowerShell in this folder and run:
 

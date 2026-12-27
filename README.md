@@ -10,6 +10,7 @@ for a configurable interval.
 
 The source package requires Python 3.12 or newer and has no runtime dependencies.
 The standalone Windows download includes Python.
+Spell out long options in full. Only `--apply` authorizes file moves in the CLI.
 
 ```text
 $ filepilot scan ./inbox
@@ -75,7 +76,15 @@ destinations, rules, and skipped items for files directly in the chosen folder.
 Select **Choose rules file** to use a TOML file or **Use built-in rules** to return
 to the defaults. Preview again after changing the selection. **Review and move**
 checks the selected rules, source contents, and destinations before moving files.
-Use **Organization history** to preview and restore an earlier run.
+
+Use **Organization history** to preview and restore an earlier run. Both history
+dialogs restore only the paths marked ready in the preview. If a blocked path
+becomes available, review the run again. Changes to the journal invalidate the
+open review.
+
+The desktop rules picker and these restore checks are available from source.
+The published 0.7.0 ZIP uses built-in rules in the Organize tab. To use a custom
+file with that ZIP, run `FilePilot.exe organize FOLDER --config rules.toml`.
 
 The Windows build uses the same executable for the desktop and command line,
 so a console window may remain open alongside the review window.
@@ -224,8 +233,9 @@ filepilot organize ./inbox --config rules.toml --apply
 ```
 
 `init` refuses to overwrite an existing file. A custom config **replaces** the
-built-in rules; unmatched files stay where they are. The config itself is excluded
-from scanning when passed through `--config`.
+built-in rules. Unmatched files stay where they are. Save the TOML file as UTF-8
+with or without a byte order mark. FilePilot excludes the selected config from
+the organization plan.
 
 ```toml
 [[rules]]
@@ -347,7 +357,7 @@ scenarios, and the limits of verification.
 ## Roadmap
 
 - Scheduled runs and reports.
-- Desktop interface for reviewing plans and editing rules.
+- Open saved plans and edit rules in the desktop app.
 
 ## License
 

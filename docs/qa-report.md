@@ -1,40 +1,53 @@
 # FilePilot QA report
 
-Date: 2026-11-17. Version: 0.4.0. Local environment: Windows, CPython 3.12.10.
+Windows x64, 2026-12-27. The source under test was `70f791f`, after the public
+0.7.0 release. The package version still reads 0.7.0.
 
 ## Results
 
-- 194 unittest cases passed, with no skipped tests; 33 cover duplicate detection
-  and 33 cover saved plans.
-- Ruff lint and formatting checks passed.
-- Coverage.py 7.17.2 measured the library and CLI subprocesses together:
-  940/950 executable lines (98.95%), 345/360 branches (95.83%), and 98.09%
-  combined coverage. No lines were excluded from measurement.
-- The duplicate scanner, watcher, and saved-plan persistence modules reached
-  100% line and branch coverage in the local run.
-- The standalone Windows executable was extracted from its ZIP and tested with
-  Python-related environment variables removed and PATH limited to System32.
-  Organization, live watching, saved-plan preview/apply/undo, and rejection of
-  same-size/same-timestamp content changes passed against the executable.
-  Duplicate JSON/human reports, size-first hashing, empty files, hard-link aliases,
-  and unchanged source bytes/timestamps were checked against the executable too.
-- Previously verified journal compatibility: a 0.2.1 wheel created a disposable run;
-  the standalone 0.3.0 executable restored it. The 0.2.1 installation also undid
-  a 0.3.0 saved-plan run. Both directions retained the original bytes.
-- All seven pinned Windows build dependencies were audited with pip-audit; no known
-  vulnerabilities were reported at the time of this check. This audit does not
-  assess the bundled interpreter or replace a broader security review.
-- The wheel and source archive were built. The wheel was installed in an isolated
-  environment, where all 194 tests and both organization/watch demos passed.
-- The GitHub Actions workflow repeats tests, coverage, building, wheel install,
-  and the demo on Windows and Ubuntu, using Python 3.12 and 3.13. Check the
-  [Actions results](https://github.com/amkumirab/FilePilot/actions) for the exact
-  commit's remote result; the percentages above are the local Windows measurement.
+| Check | Result |
+| --- | --- |
+| CPython 3.12.10, editable install | 230 tests passed, 0 skipped |
+| CPython 3.13.18, clean environment with the built wheel | 230 tests passed, 0 skipped |
+| Desktop | 14 tests on Windows, including the confirmation dialog and both history views |
+| Wheel demos | Organization and live monitoring restored all original bytes |
+| Ruff 0.17.4 | Lint and formatting checks passed |
+| Dependency audit | pip-audit reported no known vulnerabilities in the 7 build and 3 development pins |
+
+Coverage.py 7.17.2 measured the 3.12 run, including CLI subprocesses. It recorded
+1,455 of 1,502 statements (96.87%) and 441 of 474 branches (93.04%), for 95.95%
+combined coverage. No lines were excluded. The audit covered the pinned packages
+only. It did not assess the bundled interpreter or operating system.
+
+### Compatibility with the public Windows download
+
+The [0.7.0 ZIP](https://github.com/amkumirab/FilePilot/releases/tag/v0.7.0)
+matched the published SHA-256 digest. The released executable organized files
+and quarantined a nested copy in a disposable folder. The updated source listed
+both runs and restored each by ID. The reverse check also passed. Both tests
+compared original bytes and included a Persian filename.
+
+### Regression checks
+
+- The CLI rejects abbreviated options such as `--a` before creating a run.
+  A disappearing input no longer stops later watch polls.
+- UTF-8 rules files work with and without a byte order mark. Malformed rules and
+  ambiguous JSON journals produce input errors.
+- Distinct filenames that share a case-folded spelling survive an organization
+  and undo cycle. A new junction blocks only its own restore path.
+- Changing the spelling of a reviewed source or replacing a selected copy with
+  a hard link stops the batch before the first move.
+- A desktop restore rejects a changed journal. A path marked blocked in the
+  preview stays put even if the obstruction disappears before confirmation.
+- The Tk tests use temporary folders and supply the picker results. They exercise
+  the actual Cancel and Move files buttons and verify the resulting files on disk.
 
 ## Tested behavior
 
 | Area | Checks |
 | --- | --- |
+| Desktop | Folder and rules selection, resetting built-in rules, stale previews, confirmation, cancellation, separate histories, and selective restore |
+| Quarantine | Keeper validation, independent copies, changed hashes, blocked destinations, nested restore, and retry |
 | Preview | Read-only organization and undo; no state directory on empty/no-op runs |
 | Rules | Every built-in extension, case-insensitive matching, ordered matches, custom TOML, catch-all, dates and renaming |
 | Paths | Spaces and Persian filenames, traversal, reserved names, links/junctions, occupied target directories, planned file/directory conflicts |
@@ -78,6 +91,7 @@ Use a quiet directory and retain `.filepilot/` and independent backups. A crash
 between POSIX link and unlink can leave both paths present. FilePilot preserves
 both for manual inspection.
 
-Remaining unexecuted branches in the local coverage run include native POSIX
-locking and defensive path/state checks; CI exercises the POSIX implementation
-separately. No executable lines were excluded from coverage measurement.
+The local run covered Windows. Native POSIX locking and Linux filesystem
+behavior were not exercised here. The [CI workflow](https://github.com/amkumirab/FilePilot/actions)
+defines the Windows and Ubuntu matrix. Check the commit on each run before
+using it as evidence for a particular build.
