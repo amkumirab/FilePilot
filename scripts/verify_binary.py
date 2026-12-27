@@ -106,6 +106,8 @@ def exercise(executable: Path, work: Path, environment: dict[str, str], version:
     preview = json.loads(run("scan", inbox, "--config", config, "--json"))
     require(len(preview["moves"]) == 2, "Custom rules or Unicode input were not recognized")
     require(not (inbox / ".filepilot").exists(), "Preview wrote state")
+    run("organize", inbox, "--a", expected=2)
+    require(not (inbox / ".filepilot").exists(), "Abbreviated apply wrote state")
     result = json.loads(run("organize", inbox, "--config", config, "--apply", "--json"))
     require(result["status"] == "completed", "Standalone organization failed")
     require(config.is_file(), "The config file was moved")

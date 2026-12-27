@@ -3,12 +3,13 @@
 import argparse
 import json
 import sys
+from functools import partial
 from pathlib import Path
 
 from . import __version__
 from .config import DEFAULT_RULES, EXAMPLE_CONFIG, load_rules
 from .duplicates import DuplicateReport, find_duplicates
-from .engine import execute, history, load_run, preview_undo, undo, validate_plan
+from .engine import execute, history, review_undo, undo, validate_plan
 from .paths import FilePilotError
 from .planner import Plan, build_plan
 from .quarantine import plan_quarantine
@@ -17,12 +18,14 @@ from .watcher import WatchOptions, watch_folder
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    # A prefix such as --a must never authorize a move, including on subcommands.
+    strict_parser = partial(argparse.ArgumentParser, allow_abbrev=False)
+    parser = strict_parser(
         description="FilePilot: preview, organize, find duplicates, and undo file moves.",
         epilog="Scans inspect immediate files by default. Moves require --apply.",
     )
     parser.add_argument("--version", action="version", version=f"FilePilot {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command", required=True, parser_class=strict_parser)
     for name in ("scan", "organize", "watch", "plan", "duplicates", "undo", "history"):
         command = commands.add_parser(
             name,
@@ -254,8 +257,8 @@ def _dispatch(args: argparse.Namespace) -> int:
     elif args.command == "undo":
         if args.apply:
             return _print_run(undo(args.folder, args.run), as_json=args.json, restoring=True)
-        run = load_run(args.folder, args.run)
-        preview = preview_undo(args.folder, run["id"])
+        review = review_undo(args.folder, args.run)
+        run, preview = review.run, review.moves
         if args.json:
             _json({"id": run["id"], "preview": True, "moves": preview})
         else:

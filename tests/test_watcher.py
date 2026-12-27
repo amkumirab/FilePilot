@@ -224,6 +224,38 @@ class WatcherTests(unittest.TestCase):
         self.assertEqual(watcher.poll(1), [])
         self.assertEqual(len(watcher.poll(2)), 1)
 
+    def test_disappearance_during_planning_does_not_stop_later_polls(self):
+        from filepilot.paths import is_hidden
+
+        vanished = self.file()
+        ready = self.file("other.pdf")
+        watcher = FolderWatcher(self.root, settle=1, apply=True)
+        watcher.poll(0)
+
+        def remove_during_listing(path):
+            if path == vanished:
+                vanished.unlink()
+            return is_hidden(path)
+
+        with patch("filepilot.planner.is_hidden", side_effect=remove_during_listing):
+            watcher.poll(1)
+        watcher.poll(2)
+        self.assertFalse(ready.exists())
+        self.assertEqual((self.root / "Documents/other.pdf").read_bytes(), b"original")
+        self.assertEqual(len(history(self.root)), 1)
+        self.assertFalse(watcher.has_failures)
+
+    def test_missing_root_during_planning_still_stops_the_watcher(self):
+        self.file()
+        watcher = FolderWatcher(self.root, settle=1)
+        watcher.poll(0)
+        error = FileNotFoundError(2, "missing folder", str(self.root))
+        with (
+            patch("filepilot.watcher.build_plan", side_effect=error),
+            self.assertRaises(FileNotFoundError),
+        ):
+            watcher.poll(1)
+
     def test_file_disappearing_after_planning_is_not_executed(self):
         source = self.file()
         watcher = FolderWatcher(self.root, settle=1, apply=True)

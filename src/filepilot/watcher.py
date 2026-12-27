@@ -125,7 +125,16 @@ class FolderWatcher:
         )
         if not ready:
             return events
-        plan = build_plan(self.root, self.rules, exclude=self.exclude, include=ready)
+        try:
+            plan = build_plan(self.root, self.rules, exclude=self.exclude, include=ready)
+        except FileNotFoundError as exc:
+            # Retry a vanished input on a fresh snapshot. Losing the root or a
+            # destination during planning is a separate, fatal error.
+            missing = Path(exc.filename) if exc.filename else None
+            if missing is None or missing.parent != self.root or missing.name not in ready:
+                raise
+            self._observed.pop(missing.name, None)
+            return events
         moves = []
         for move in plan.moves:
             try:
@@ -196,7 +205,10 @@ def watch_folder(
                 cycles += 1
                 if options.max_cycles is not None and cycles >= options.max_cycles:
                     break
-                sleep(options.interval)
+                try:
+                    sleep(options.interval)
+                except OverflowError as exc:
+                    raise FilePilotError("Watch interval is too large for this system.") from exc
         except KeyboardInterrupt:
             reason = "interrupted"
         notify(

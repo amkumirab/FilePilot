@@ -60,6 +60,43 @@ class CliTests(unittest.TestCase):
         self.assertEqual(source.read_bytes(), b"demo")
         self.assertEqual(json.loads(result.stdout)["status"], "undone")
 
+    def test_abbreviated_apply_never_authorizes_file_moves(self):
+        source = self.root / "sample.txt"
+        source.write_bytes(b"same")
+        copy = self.root / "copy.txt"
+        copy.write_bytes(b"same")
+        plan = self.root / "plan.json"
+        self.assertEqual(self.command("plan", self.root, "--output", plan).returncode, 0)
+        for args in (
+            ("organize", self.root, "--a"),
+            ("watch", self.root, "--max-cycles", "1", "--ap"),
+            ("apply", plan, "--app"),
+            ("quarantine", self.root, "--keep", source.name, "--move", copy.name, "--appl"),
+        ):
+            with self.subTest(command=args[0]):
+                result = self.command(*args)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse((self.root / ".filepilot").exists())
+                self.assertEqual(source.read_bytes(), b"same")
+                self.assertEqual(copy.read_bytes(), b"same")
+        self.assertEqual(self.command("organize", self.root, "--apply").returncode, 0)
+        self.assertEqual(self.command("undo", self.root, "--a").returncode, 2)
+        self.assertEqual((self.root / "Documents" / copy.name).read_bytes(), b"same")
+        self.assertFalse(source.exists())
+        self.assertFalse(copy.exists())
+
+    def test_deeply_nested_rules_fail_without_a_traceback_or_moves(self):
+        source = self.root / "sample.txt"
+        source.write_bytes(b"original")
+        rules = self.root / "rules.toml"
+        rules.write_text("rules = " + "[" * 5000 + "]" * 5000, encoding="utf-8")
+        result = self.command("organize", self.root, "--config", rules, "--apply")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Invalid TOML", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(source.read_bytes(), b"original")
+        self.assertFalse((self.root / ".filepilot").exists())
+
     def test_invalid_config_fails_without_creating_state(self):
         config = self.root / "bad.toml"
         config.write_text("not valid toml", encoding="utf-8")

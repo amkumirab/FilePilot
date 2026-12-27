@@ -75,6 +75,13 @@ class WatchCliTests(unittest.TestCase):
             self.assertEqual(self.command("watch", self.root, "--max-cycles", value).returncode, 2)
         self.assertFalse((self.root / ".filepilot").exists())
 
+    def test_unrepresentable_interval_returns_a_readable_error(self):
+        result = self.command("watch", self.root, "--interval", "1e60", "--max-cycles", "2")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("interval", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertFalse((self.root / ".filepilot").exists())
+
     def test_human_preview_and_apply_summaries(self):
         preview = self.watch()
         self.assertEqual(preview.returncode, 0, preview.stderr)
